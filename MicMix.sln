@@ -1,0 +1,30 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MicMix.Core", "src\MicMix.Core\MicMix.Core.csproj", "{D071D682-041D-4D89-8878-F33A5E88FA01}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MicMix.App", "src\MicMix.App\MicMix.App.csproj", "{D071D682-041D-4D89-8878-F33A5E88FA02}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MicMix.Tests", "tests\MicMix.Tests\MicMix.Tests.csproj", "{D071D682-041D-4D89-8878-F33A5E88FA03}"
+EndProject
+Global
+  GlobalSection(SolutionConfigurationPlatforms) = preSolution
+    Debug|Any CPU = Debug|Any CPU
+    Release|Any CPU = Release|Any CPU
+  EndGlobalSection
+  GlobalSection(ProjectConfigurationPlatforms) = postSolution
+    {D071D682-041D-4D89-8878-F33A5E88FA01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA01}.Release|Any CPU.Build.0 = Release|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA02}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA02}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA02}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA02}.Release|Any CPU.Build.0 = Release|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA03}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA03}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA03}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {D071D682-041D-4D89-8878-F33A5E88FA03}.Release|Any CPU.Build.0 = Release|Any CPU
+  EndGlobalSection
+EndGlobal

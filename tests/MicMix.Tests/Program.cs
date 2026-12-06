@@ -1,0 +1,311 @@
+using System.Diagnostics;
+using System.Text.Json;
+using MicMix;
+using MicMix.Core;
+using NAudio.Wave;
+using NAudio.CoreAudioApi;
+using NAudio.Wave.SampleProviders;
+
+internal static class Program
+{
+    private static readonly List<object> results = [];
+    private static int failures;
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args.Length >= 3 && args[0] == "--tone-helper")
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDevice(args[1]);
+            using var player = new WasapiOut(device,AudioClientShareMode.Shared,true,30);
+            player.Init(new SampleToWaveProvider(new Tone(double.Parse(args[2],System.Globalization.CultureInfo.InvariantCulture),.04f)));
+            player.Play(); Thread.Sleep(60000); return 0;
+        }
+        Test("Application exclusions normalise executable names and survive a settings snapshot",()=>
+        {
+            var settings=new Settings {ExcludedApplications=[" Discord.exe ","DISCORD","chrome.exe"]}; settings.Normalize();
+            Check(settings.ExcludedApplications.SequenceEqual(new[]{"chrome","discord"}),"Names not normalised");
+            var snapshot=settings.Snapshot(); settings.ExcludedApplications[0]="changed";
+            Check(snapshot.ExcludedApplications[0]=="chrome","Mutable settings shared with worker");
+            Check(ApplicationRules.NormalizeName("App.One")=="app.one" && ApplicationRules.NormalizeName("App.Two.exe")=="app.two","Dotted executable names merged");
+        });
+        Test("Process selection excludes trees, avoids duplicates, and suppresses unsafe ancestors",()=>
+        {
+            ProcessNode[] nodes=[new(1,0,"parent.exe"),new(2,1,"child.exe"),new(3,2,"Discord.exe"),new(4,0,"music.exe"),new(5,4,"music.exe"),new(6,0,"MicMix.exe"),new(7,6,"helper.exe")];
+            var tree=nodes.ToDictionary(x=>x.Id);
+            Check(ApplicationRules.SelectRoots([1,2,3,4,5,6,7],tree,["discord"],6).SequenceEqual(new[]{4}),"Excluded descendant or duplicate included");
+            Check(ApplicationRules.SelectRoots([4,5],tree,[],6).SequenceEqual(new[]{4}),"Double capture");
+            tree[2]=new(2,0,"child.exe"); tree[3]=new(3,0,"Discord.exe");
+            Check(ApplicationRules.SelectRoots([2,3,4],tree,["discord","music"],6).SequenceEqual(new[]{2}),"Multiple exclusions");
+        });
+        Test("OFF preserves microphone; 2000 ON/OFF changes during rendering", () =>
+        {
+            var mixer = new AudioMixer { PcVolume = 1 };
+            mixer.SetMicrophone(new Constant(.2f)); mixer.SetPc(new Constant(.3f));
+            var block = new float[960];
+            for (int i = 0; i < 2000; i++)
+            {
+                mixer.PcEnabled = i % 2 != 0; mixer.Read(block, 0, block.Length);
+                Near(block[^1], mixer.PcEnabled ? .5 : .2, .00001);
+                Check(block.All(x => x >= .19999), "Microphone cut during switch");
+            }
+        });
+        Test("Silent inputs render continuous silence", () =>
+        { var mix = new AudioMixer(); var b = new float[960]; Check(mix.Read(b, 0, b.Length) == b.Length && b.All(x => x == 0), "Silence"); });
+        Test("Independent volumes and stereo-linked clipping protection", () =>
+        {
+            var mix = new AudioMixer { PcEnabled = true, MicrophoneVolume = 2, PcVolume = 2 };
+            mix.SetMicrophone(new Constant(.9f)); mix.SetPc(new Constant(.9f));
+            var b = new float[960]; mix.Read(b, 0, b.Length);
+            Check(b.All(x => float.IsFinite(x) && Math.Abs(x) <= .980001), "Clipping"); Check(mix.Limiting, "Limiter missing");
+            mix = new AudioMixer { MicrophoneVolume = .5f }; mix.SetMicrophone(new Constant(.4f)); mix.Read(b,0,b.Length); Near(b[^1], .2, .00001);
+        });
+        Test("NaN and infinity cannot propagate to output", () =>
+        { var mix = new AudioMixer(); mix.SetMicrophone(new Constant(float.NaN)); var b = new float[960]; mix.Read(b,0,b.Length); Check(b.All(float.IsFinite), "NaN output"); });
+        Test("PC source loss/reconnect preserves microphone", () =>
+        {
+            var mix = new AudioMixer { PcEnabled = true, PcVolume = 1 }; mix.SetMicrophone(new Constant(.1f));
+            var b = new float[960];
+            for(int i=0;i<100;i++)
+            { mix.SetPc(new Constant(.2f)); mix.Read(b,0,b.Length); Near(b[^1],.3,.00001); mix.SetPc(null); mix.Read(b,0,b.Length); Near(b[^1],.1,.00001); }
+        });
+        Test("Muted PC audio is consumed, never replayed on ON", () =>
+        {
+            var buffer = new CaptureBuffer(WaveFormat.CreateIeeeFloatWaveFormat(48000,2));
+            var data = Floats(Enumerable.Repeat(.4f, 960).ToArray()); buffer.Add(data,data.Length);
+            var mix = new AudioMixer { PcVolume=1 }; mix.SetPc(buffer); var b=new float[960]; mix.Read(b,0,b.Length);
+            mix.PcEnabled=true; mix.Read(b,0,b.Length); Check(b.All(x=>x==0),"Stale muted audio replayed");
+        });
+        foreach (int rate in new[] { 44100, 48000, 96000 })
+        Test($"{rate} Hz mono to 48 kHz stereo; continuous 1 kHz signal", () =>
+        {
+            var source = new CaptureBuffer(WaveFormat.CreateIeeeFloatWaveFormat(rate,1)); var signal = new List<float>();
+            for (int block=0;block<150;block++)
+            {
+                var samples=Enumerable.Range(0,rate/100).Select(i=>(float)(.2*Math.Sin(2*Math.PI*1000*(block*(rate/100)+i)/rate))).ToArray();
+                var bytes=Floats(samples); source.Add(bytes,bytes.Length);
+                var output=new float[960]; source.Read(output,0,output.Length);
+                for(int j=0;j<output.Length;j+=2) { Near(output[j],output[j+1],.00001); signal.Add(output[j]); }
+            }
+            var stable = signal.Skip(4800).ToArray();
+            double rms=Math.Sqrt(stable.Average(x=>(double)x*x));
+            Check(rms>.12 && rms<.16,$"RMS {rms}");
+            int crossings=Enumerable.Range(1,stable.Length-1).Count(i=>stable[i-1]<0 && stable[i]>=0);
+            double frequency=crossings/(stable.Length/48000.0);
+            Check(Math.Abs(frequency-1000)<5,$"Frequency {frequency}");
+        });
+        Test("Capture backlog bounded after render stall", () =>
+        {
+            var buffer=new CaptureBuffer(WaveFormat.CreateIeeeFloatWaveFormat(48000,2)); var data=Floats(Enumerable.Repeat(.1f,960).ToArray());
+            for(int i=0;i<1000;i++) buffer.Add(data,data.Length);
+            Check(buffer.DroppedBlocks>0,"Backlog unbounded"); var output=new float[48000]; buffer.Read(output,0,output.Length);
+            Check(output.Skip(9600).All(x=>x==0),"More than 100 ms of queued audio");
+        });
+        foreach (double ppm in new[] { 300.0, -300.0, 2000.0 })
+        Test($"Clock drift {ppm:+0;-0} ppm over 10 simulated minutes: no gap, stable latency", () =>
+        {
+            // Old fixed-ratio pipeline: a +300 ppm microphone overflowed and lost 60 ms every ~3 minutes.
+            var buffer = new CaptureBuffer(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+            var bytes = Floats(Enumerable.Repeat(.25f, 2 * 1200).ToArray());
+            var output = new float[960];
+            double producerRate = 48000 * (1 + ppm / 1e6), produced = 0; long written = 0;
+            for (int block = 0; block < 60000; block++)
+            {
+                produced += producerRate / 100;
+                int frames = (int)(produced - written); written += frames;
+                buffer.Add(bytes, frames * 8);
+                buffer.Read(output, 0, output.Length);
+                if (block > 300) for (int i = 0; i < output.Length; i++) if (Math.Abs(output[i] - .25f) > .001f) throw new Exception($"Gap at block {block}: {output[i]}");
+            }
+            Check(buffer.DroppedBlocks == 0 && buffer.Underruns <= 1, $"Dropped {buffer.DroppedBlocks}, underruns {buffer.Underruns}");
+            Check(Math.Abs(buffer.LatencyMs - buffer.TargetLatencyMs) < 12 && buffer.TargetLatencyMs < 30, $"Latency {buffer.LatencyMs:F1} ms, target {buffer.TargetLatencyMs:F1} ms");
+            Check(Math.Abs(buffer.CorrectionPpm - ppm) < Math.Abs(ppm) * .5 + 50, $"Correction {buffer.CorrectionPpm:F0} ppm for {ppm} ppm drift");
+        });
+        Test("Jittery render reads (10 ms, sometimes 30 ms) and bursty 20 ms packets: cushion adapts, gaps stop", () =>
+        {
+            var buffer = new CaptureBuffer(WaveFormat.CreateIeeeFloatWaveFormat(48000, 2));
+            var bytes = Floats(Enumerable.Repeat(.25f, 2 * 2400).ToArray());
+            var random = new Random(7); var output = new float[2880];
+            double available = 0; long lateGaps = 0, before = 0;
+            for (int ms = 0; ms < 600_000; ms += 10)
+            {
+                if (ms == 120_000) before = buffer.Underruns;
+                if (ms % 20 == 0) buffer.Add(bytes, 960 * 8); // 20 ms bursts
+                available += 480;
+                int frames = random.Next(10) == 0 ? 1440 : 480; // render occasionally catches up 30 ms at once
+                if (available < frames) continue;
+                available -= frames;
+                buffer.Read(output, 0, frames * 2);
+            }
+            lateGaps = buffer.Underruns - before;
+            Check(lateGaps == 0, $"{buffer.Underruns} gaps total, {lateGaps} after the first 2 minutes; target {buffer.TargetLatencyMs:F1} ms");
+            Check(buffer.TargetLatencyMs <= 60, $"Cushion grew to {buffer.TargetLatencyMs:F1} ms");
+        });
+        Test("Concurrent capture, rendering, source replacement and toggle", () =>
+        {
+            var mix=new AudioMixer(); var source=new CaptureBuffer(WaveFormat.CreateIeeeFloatWaveFormat(48000,2)); mix.SetMicrophone(source);
+            var bytes=Floats(Enumerable.Repeat(.1f,960).ToArray());
+            Parallel.Invoke(()=> {for(int i=0;i<3000;i++)source.Add(bytes,bytes.Length);},
+                ()=> {var b=new float[960];for(int i=0;i<3000;i++) {mix.Read(b,0,b.Length);Check(b.All(float.IsFinite),"Invalid output");}},
+                ()=> {for(int i=0;i<3000;i++) {mix.PcEnabled=i%2==0;mix.SetPc(i%2==0?source:null);}});
+        });
+        Test("Settings and negative monitor position survive restart", () =>
+        {
+            var folder=Path.Combine(Path.GetTempPath(),"MicMix-tests-"+Guid.NewGuid());Directory.CreateDirectory(folder);
+            try
+            {
+                var store=new SettingsStore(Path.Combine(folder,"settings.json"));
+                var settings=new Settings { OverlayX=-1700,OverlayY=240,PcEnabled=true,MicrophoneId="physical-id",SystemDeviceId="speaker-id",OutputDeviceId="virtual-id",Hotkey="Ctrl+Shift+F8",MicrophoneVolume=.7f,PcVolume=.25f,OverlayMode="Applications" };
+                Check(store.Save(settings),"Save failed");Check(JsonSerializer.Serialize(new SettingsStore(store.Path).Load())==JsonSerializer.Serialize(settings),"Roundtrip mismatch");
+                File.WriteAllText(store.Path,"broken json"); Check(store.Load().Hotkey=="F8" && store.LastError!=null,"Corruption recovery failed");
+            }
+            finally {Directory.Delete(folder,true);}
+        });
+        Test("Saved device loss never silently selects a different microphone", () =>
+        {
+            AudioDevice[] devices=[new("a","Micro A",false,""),new("b","Micro B",false,""),new("v","CABLE Output",true,"")];
+            Check(Devices.Resolve(devices,"missing","b",true)==null,"Wrong mic selected");
+            Check(Devices.Resolve(devices,"","b",true)?.Id=="b","Default not followed");
+            Check(Devices.Resolve(devices,"","v",true)?.Id=="a","Virtual feedback source chosen");
+        });
+        Test("Global hotkey registration, conflict, invalid change and release", () =>
+        {
+            using(var first=new GlobalHotkey())
+            using(var second=new GlobalHotkey())
+            {
+                Check(first.TrySet("Ctrl+Shift+F11",out var error),error);
+                Check(!second.TrySet("Ctrl+Shift+F11",out _),"Conflict unreported");
+                Check(!first.TrySet("invalid hotkey",out _),"Invalid accepted");
+                Check(!second.TrySet("Ctrl+Shift+F11",out _),"Old binding lost on failure");
+                Check(first.TrySet("Ctrl+Shift+F12",out error),error);
+                Check(second.TrySet("Ctrl+Shift+F11",out error),error);
+            }
+            using var third=new GlobalHotkey(); Check(third.TrySet("Ctrl+Shift+F11",out _),"Binding not released");
+        });
+        if(args.Contains("--hardware")) Hardware();
+        string report=args.FirstOrDefault(x=>x.EndsWith(".json",StringComparison.OrdinalIgnoreCase))??"test-results.json";
+        File.WriteAllText(report,JsonSerializer.Serialize(new {timestamp=DateTimeOffset.Now,failures,results},new JsonSerializerOptions{WriteIndented=true}));
+        Console.WriteLine($"{results.Count-failures}/{results.Count} passed; report: {Path.GetFullPath(report)}");
+        return failures==0?0:1;
+    }
+    private static void Hardware()
+    {
+        var devices=Devices.Read(); Console.WriteLine(JsonSerializer.Serialize(devices,new JsonSerializerOptions{WriteIndented=true}));
+        Test("Live engine handles missing output without crashing",()=>
+        {using var engine=new AudioEngine(new Settings{OutputDeviceId="missing-test-endpoint"});Thread.Sleep(2300);Check(!engine.Status.OutputRunning,"Unexpected output");});
+        if(!devices.Outputs.Any(x=>x.Virtual)) { Console.WriteLine("SKIP: live virtual cable tests — no virtual render endpoint"); return; }
+        Test("Live WASAPI startup, 40 toggles, missing microphone and reconnect",()=>
+        {
+            string destinationId=devices.Outputs.First(x=>x.Virtual).Id;
+            var settings=new Settings {OutputDeviceId=destinationId,FilterApplications=false};using var engine=new AudioEngine(settings);
+            WaitFor(()=>engine.Status.OutputRunning&&engine.Status.MicrophoneRunning&&engine.Status.PcRunning,engine);
+            long before=engine.Mixer.FramesRendered;
+            for(int i=0;i<40;i++){settings.PcEnabled=i%2!=0;engine.Update(settings);Thread.Sleep(50);}
+            Check(engine.Mixer.FramesRendered>before+48000,"Render did not progress");
+            settings.MicrophoneId="missing-test-endpoint";engine.Update(settings);WaitFor(()=>!engine.Status.MicrophoneRunning,engine);
+            settings.MicrophoneId="";engine.Update(settings);WaitFor(()=>engine.Status.MicrophoneRunning,engine);
+            settings.SystemDeviceId="missing-test-endpoint";engine.Update(settings);WaitFor(()=>!engine.Status.PcRunning,engine);Check(engine.Status.MicrophoneRunning,"Mic lost with PC source");
+            settings.SystemDeviceId="";engine.Update(settings);WaitFor(()=>engine.Status.PcRunning,engine);
+            settings.OutputDeviceId="missing-test-endpoint";engine.Update(settings);WaitFor(()=>!engine.Status.OutputRunning,engine);
+            settings.OutputDeviceId=destinationId;engine.Update(settings);WaitFor(()=>engine.Status.OutputRunning&&engine.Status.MicrophoneRunning,engine);
+        });
+        Test("Real WASAPI render/loopback verifies mic tone OFF, mixed tones ON, mic tone OFF",()=>
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var destination = enumerator.GetDevice(devices.Outputs.First(x=>x.Virtual).Id);
+            using var monitorDevice = enumerator.GetDevice(destination.ID);
+            using var monitor = new WasapiLoopbackCapture(monitorDevice);
+            Check(monitor.WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat && monitor.WaveFormat.BitsPerSample == 32,"Test expects float loopback");
+            double sum=0; long count=0; var sync=new object();
+            monitor.DataAvailable+=(_,e)=> {lock(sync){for(int i=0;i<e.BytesRecorded;i+=4){float value=BitConverter.ToSingle(e.Buffer,i);sum+=(double)value*value;count++;}}};
+            var mixer = new AudioMixer{PcVolume=1};mixer.SetMicrophone(new Tone(1000,.03f));mixer.SetPc(new Tone(3000,.04f));
+            using var player=new WasapiOut(destination,AudioClientShareMode.Shared,true,30);
+            player.Init(new SampleToWaveProvider(mixer));monitor.StartRecording();player.Play();
+            double Measure(bool on)
+            {mixer.PcEnabled=on;Thread.Sleep(250);lock(sync){sum=0;count=0;}Thread.Sleep(650);lock(sync){Check(count>4800,"No loopback frames");return Math.Sqrt(sum/count);}}
+            double off=Measure(false),on=Measure(true),offAgain=Measure(false);
+            Console.WriteLine($"Hardware RMS: OFF={off:F5}, ON={on:F5}, OFF again={offAgain:F5}");
+            Check(off>.005,"Microphone reference tone absent");Check(on>off*1.3,"PC tone not added");Near(offAgain,off,.003);
+            player.Stop();monitor.StopRecording();
+        });
+        Test("Windows per-app capture: two real processes, multiple exclusions, live reinclusion, process restart",()=>
+        {
+            string destinationId=devices.Outputs.First(x=>x.Name.Contains("Voicemeeter",StringComparison.OrdinalIgnoreCase)).Id;
+            string host=Path.Combine(AppContext.BaseDirectory,"MicMix.Tests.exe");
+            string hostA=Path.Combine(AppContext.BaseDirectory,"MicMix.TestExcluded.exe"),hostB=Path.Combine(AppContext.BaseDirectory,"MicMix.TestAllowed.exe");
+            File.Copy(host,hostA,true); File.Copy(host,hostB,true);
+            Process Start(string path,string frequency)
+            {
+                var info=new ProcessStartInfo(path){UseShellExecute=false,CreateNoWindow=true};
+                info.ArgumentList.Add("--tone-helper");info.ArgumentList.Add(destinationId);info.ArgumentList.Add(frequency);
+                return Process.Start(info)??throw new Exception("Helper failed to start");
+            }
+            using var a=Start(hostA,"1000"); using var b=Start(hostB,"3000");
+            Process? restarted=null;
+            try
+            {
+                Thread.Sleep(700);
+                using var catalog=new ApplicationCatalog();
+                var inventory=catalog.Read(devices.Outputs);
+                Check(inventory.AudioPids.Contains(a.Id)&&inventory.AudioPids.Contains(b.Id),"New sessions absent from catalog");
+                using var capture=new ApplicationCapture(int.MaxValue);
+                ApplicationSnapshot Snapshot(int aPid) { var tree=ProcessTree.Read(); return new(tree,[aPid,b.Id],[]); }
+                var snapshot=Snapshot(a.Id);
+                string[] blocked=["MicMix.TestExcluded"];
+                capture.Reconcile(snapshot,blocked);
+                double[] Measure()
+                {
+                    var buffer=new float[960];var sums=new double[2];var watch=Stopwatch.StartNew();int blocks=0;
+                    while(watch.ElapsedMilliseconds<1500)
+                    {
+                        capture.Read(buffer,0,buffer.Length);
+                        if(watch.ElapsedMilliseconds>600)
+                        {
+                            for(int f=0;f<2;f++)
+                            {
+                                double real=0,imag=0;double frequency=f==0?1000:3000;
+                                for(int j=0;j<480;j++){double phase=2*Math.PI*frequency*j/48000;real+=buffer[2*j]*Math.Cos(phase);imag+=buffer[2*j]*Math.Sin(phase);}
+                                sums[f]+=2*Math.Sqrt(real*real+imag*imag)/480;
+                            }
+                            blocks++;
+                        }
+                        Thread.Sleep(10);
+                    }
+                    return sums.Select(x=>x/Math.Max(1,blocks)).ToArray();
+                }
+                var excluded=Measure();Console.WriteLine($"Process filter blocked A: A={excluded[0]:F5}, B={excluded[1]:F5}; {capture.Detail}");
+                Check(capture.Healthy,"Capture activation failed: "+capture.Detail);
+                Check(excluded[0]<.002&&excluded[1]>.01,"Excluded process leaked or allowed process missing");
+                capture.Reconcile(snapshot,[]);var included=Measure();
+                Console.WriteLine($"Process filter included both: A={included[0]:F5}, B={included[1]:F5}");
+                Check(included.All(x=>x>.01),"Reinclusion failed");
+                capture.Reconcile(snapshot,["MicMix.TestExcluded","MicMix.TestAllowed"]);var allBlocked=Measure();
+                Check(allBlocked.All(x=>x<.002),"Multiple exclusions leaked");
+                a.Kill();a.WaitForExit();restarted=Start(hostA,"1000");Thread.Sleep(500);
+                capture.Reconcile(Snapshot(restarted.Id),blocked);var afterRestart=Measure();
+                Check(afterRestart[0]<.002&&afterRestart[1]>.01,"Name rule lost after PID change");
+            }
+            finally
+            {
+                foreach(var child in new[]{a,b,restarted}) if(child!=null) {if(!child.HasExited){child.Kill();child.WaitForExit();}}
+                restarted?.Dispose();
+            }
+        });
+    }
+    private static void WaitFor(Func<bool> predicate,AudioEngine engine)
+    {var sw=Stopwatch.StartNew();while(sw.ElapsedMilliseconds<10000){if(predicate())return;Thread.Sleep(100);}throw new Exception(engine.Status + "\n" + engine.DiagnosticDetail);}
+    private static void Test(string name,Action action)
+    {var sw=Stopwatch.StartNew();try{action();Console.WriteLine("PASS "+name);results.Add(new{name,passed=true,ms=sw.ElapsedMilliseconds});}catch(Exception ex){failures++;Console.WriteLine("FAIL "+name+": "+ex.Message);results.Add(new{name,passed=false,error=ex.ToString(),ms=sw.ElapsedMilliseconds});}}
+    private static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
+    private static void Near(double actual,double expected,double tolerance)=>Check(Math.Abs(actual-expected)<=tolerance,$"{actual} != {expected}");
+    private static byte[] Floats(float[] data){var bytes=new byte[data.Length*4];Buffer.BlockCopy(data,0,bytes,0,bytes.Length);return bytes;}
+    private sealed class Constant(float value):ISampleProvider
+    {public WaveFormat WaveFormat=>WaveFormat.CreateIeeeFloatWaveFormat(48000,2);public int Read(float[] buffer,int offset,int count){Array.Fill(buffer,value,offset,count);return count;}}
+    private sealed class Tone(double frequency,float amplitude):ISampleProvider
+    {
+        private long frame;
+        public WaveFormat WaveFormat=>WaveFormat.CreateIeeeFloatWaveFormat(48000,2);
+        public int Read(float[] buffer,int offset,int count)
+        {for(int i=0;i<count;i+=2){float value=amplitude*(float)Math.Sin(2*Math.PI*frequency*frame++/48000);buffer[offset+i]=value;buffer[offset+i+1]=value;}return count;}
+    }
+}

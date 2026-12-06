@@ -1,0 +1,35 @@
+<Window x:Class="MicMix.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="MicMix — Paramètres" Width="660" Height="850" MinWidth="570" MinHeight="540" WindowStartupLocation="CenterScreen" Background="{StaticResource BackgroundBrush}" Foreground="{StaticResource TextBrush}" FontFamily="Segoe UI" FontSize="13">
+  <Grid Margin="28,24,28,18">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid Margin="0,0,0,20">
+      <StackPanel><TextBlock Text="MicMix" FontSize="30" FontWeight="Bold"/><TextBlock Text="Votre voix. Le son PC, à la demande." Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0"/></StackPanel>
+      <Button x:Name="ToggleButton" HorizontalAlignment="Right" VerticalAlignment="Center" Click="ToggleClick" Padding="17,11" AutomationProperties.AutomationId="TogglePcAudio"/>
+    </Grid>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,12,0">
+      <StackPanel>
+        <Border Background="{StaticResource PanelBrush}" CornerRadius="10" Padding="16" Margin="0,0,0,18">
+          <StackPanel><TextBlock x:Name="StatusText" TextWrapping="Wrap" FontWeight="SemiBold"/><TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="#FFBE69" FontSize="11" Margin="0,7,0,0"/><TextBlock x:Name="RoutingHelp" Text="Dans Discord et les jeux : choisissez CABLE Output comme micro.&#10;Dans Windows : gardez votre casque comme sortie sonore." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,10,0,0" FontSize="12"/><Button Content="Obtenir VB-CABLE · site officiel ↗" HorizontalAlignment="Left" Margin="0,12,0,0" Click="CableClick"/></StackPanel>
+        </Border>
+        <TextBlock Text="ROUTAGE AUDIO" Foreground="{StaticResource MutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,10"/>
+        <TextBlock Text="Microphone physique" Margin="0,0,0,6"/><ComboBox x:Name="Microphone" AutomationProperties.AutomationId="MicrophoneDevice" SelectionChanged="RoutingChanged" Margin="0,0,0,12"/>
+        <TextBlock x:Name="SystemSourceLabel" Text="Son PC · sortie à capturer" Margin="0,0,0,6"/><ComboBox x:Name="SystemDevice" AutomationProperties.AutomationId="SystemAudioDevice" SelectionChanged="RoutingChanged" Margin="0,0,0,12"/>
+        <TextBlock Text="Destination · entrée du câble virtuel" Margin="0,0,0,6"/><ComboBox x:Name="OutputDevice" AutomationProperties.AutomationId="VirtualOutputDevice" SelectionChanged="RoutingChanged" Margin="0,0,0,8"/>
+        <Button Content="Actualiser les périphériques" HorizontalAlignment="Left" Click="RefreshClick" Padding="10,6" Margin="0,0,0,20"/>
+        <Border Background="{StaticResource PanelBrush}" CornerRadius="8" Padding="14" Margin="0,0,0,20"><StackPanel><CheckBox x:Name="FilterApplications" Content="Exclure certaines applications du son PC" Click="FilterApplicationsClick"/><TextBlock x:Name="ExclusionsSummary" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"/><Button x:Name="ExclusionsButton" Content="Choisir les applications à exclure…" Click="ExclusionsClick" HorizontalAlignment="Left" Margin="0,10,0,0"/><TextBlock Text="En mode applications, toutes les sorties Windows sont concernées. Votre casque et le microphone choisi dans Discord restent inchangés." Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" FontSize="11" Margin="0,10,0,0"/></StackPanel></Border>
+        <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel Margin="0,0,12,0"><DockPanel><TextBlock Text="Volume micro"/><TextBlock x:Name="MicPercent" HorizontalAlignment="Right"/></DockPanel><Slider x:Name="MicVolume" AutomationProperties.Name="Volume microphone" Margin="0,9,0,6" ValueChanged="VolumeChanged"/><ProgressBar x:Name="MicMeter"/></StackPanel>
+          <StackPanel Grid.Column="1" Margin="12,0,0,0"><DockPanel><TextBlock Text="Volume PC envoyé"/><TextBlock x:Name="PcPercent" HorizontalAlignment="Right"/></DockPanel><Slider x:Name="PcVolume" AutomationProperties.Name="Volume PC" Margin="0,9,0,6" ValueChanged="VolumeChanged"/><ProgressBar x:Name="PcMeter"/></StackPanel>
+        </Grid>
+        <TextBlock x:Name="LimiterText" TextWrapping="Wrap" Text="Protection anti-saturation active" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,9,0,22"/>
+        <TextBlock Text="COMMANDES" Foreground="{StaticResource MutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,10"/>
+        <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="200"/></Grid.ColumnDefinitions><StackPanel VerticalAlignment="Center"><TextBlock Text="Raccourci global"/><TextBlock Text="Ex. F8 ou Ctrl+Shift+F8" Foreground="{StaticResource MutedBrush}" FontSize="11"/></StackPanel><TextBox Grid.Column="1" x:Name="HotkeyText" AutomationProperties.Name="Raccourci global" LostKeyboardFocus="HotkeyCommit" KeyDown="HotkeyKeyDown"/></Grid>
+        <TextBlock Text="Visibilité de l’overlay" Margin="0,0,0,6"/><ComboBox x:Name="OverlayMode" SelectionChanged="OverlayChanged"><ComboBoxItem Content="Toujours visible" Tag="Always"/><ComboBoxItem Content="Masqué" Tag="Hidden"/><ComboBoxItem Content="Quand les applications choisies sont ouvertes" Tag="Applications"/></ComboBox>
+        <TextBox x:Name="ApplicationFilter" Margin="0,8,0,0" ToolTip="Noms des processus sans .exe, séparés par des virgules" LostKeyboardFocus="FilterCommit"/>
+        <TextBlock Text="Noms de processus, séparés par des virgules. Exemple : Discord, RobloxPlayerBeta" Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,6,0,18"/>
+        <CheckBox x:Name="Startup" Content="Lancer MicMix avec Windows" Click="StartupClick" Margin="0,0,0,18"/>
+        <TextBlock Text="Pour éviter l’écho en vocal, conservez Discord dans les exclusions. Si le filtrage est désactivé, toute la sortie choisie est capturée. L’overlay peut être masqué en plein écran exclusif ; le raccourci reste disponible si le jeu ne le bloque pas." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="11" Margin="0,0,0,12"/>
+      </StackPanel>
+    </ScrollViewer>
+    <DockPanel Grid.Row="2" Margin="0,16,0,0"><Button Content="Terminé" DockPanel.Dock="Right" Click="DoneClick"/><TextBlock x:Name="SaveStatus" Text="Enregistrement automatique · 48 kHz" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,10,0"/></DockPanel>
+  </Grid>
+</Window>
