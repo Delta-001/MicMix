@@ -2,6 +2,13 @@
 
 Votre microphone reste dans le mix. Le clic sur le petit overlay ou **F8** ajoute / retire le son PC. Les applications conservent toujours la même entrée microphone virtuelle.
 
+## Installation rapide
+
+1. Installer **[VB-CABLE](https://vb-audio.com/Cable/)** (en administrateur, puis redémarrer).
+2. Télécharger **[MicMix.exe](https://github.com/Delta-001/MicMix/releases/latest/download/MicMix.exe)** depuis la [dernière release](https://github.com/Delta-001/MicMix/releases/latest) et le lancer. C’est un exécutable unique : aucun runtime .NET à installer.
+
+Windows SmartScreen peut afficher un avertissement (exécutable non signé) : **Informations complémentaires → Exécuter quand même**. Détails ci-dessous dans [Première configuration](#première-configuration).
+
 ## Nouveautés 1.2
 
 - **Synchronisation d’horloge** : chaque micro et chaque application ont leur propre horloge, jamais exactement celle du câble virtuel. MicMix ajuste désormais en continu le rééchantillonnage (±0,5 % max, inaudible) pour garder un tampon constant. Ce tampon s’adapte au matériel (20 ms minimum, en pratique 20 à 40 ms) : il couvre la plus grande lecture du câble plus le plus gros paquet du micro, grandit après une coupure puis se réduit lentement. Fini les coupures de 60 ms toutes les quelques minutes et la latence qui varie au fil de la session. L’état est visible dans les paramètres (tampon, compensation en ppm, resynchronisations).
@@ -24,7 +31,7 @@ Cette fonction nécessite **Windows 11 / build 20348 ou supérieur**. Si une cap
 ## Première configuration
 
 1. Installer **VB-CABLE** depuis [VB-Audio](https://vb-audio.com/Cable/). Extraire le ZIP, exécuter `VBCABLE_Setup_x64.exe` **en tant qu’administrateur**, cliquer sur **Install Driver**, puis redémarrer Windows comme recommandé par l’éditeur. L’application ne développe ni n’installe de pilote en silence.
-2. Lancer `MicMix.exe` dans le dossier `artifacts\MicMix`. Conserver les autres fichiers du dossier à côté de l’exécutable. Cette version légère nécessite **.NET Desktop Runtime 9 x64**.
+2. Lancer `MicMix.exe` téléchargé depuis les [releases](https://github.com/Delta-001/MicMix/releases/latest) (autonome, aucun prérequis). Si vous compilez vous-même avec `build.ps1`, lancer plutôt `artifacts\MicMix\MicMix.exe` en conservant les autres fichiers du dossier : cette version légère nécessite **.NET Desktop Runtime 9 x64**.
 3. Dans MicMix, choisir le microphone physique, puis **CABLE Input** comme destination. Le mode automatique privilégie CABLE Input. Le filtrage par application est activé par défaut ; la sélection d’une sortie physique est utilisée uniquement lorsque ce filtrage est désactivé.
 4. Dans Discord, Roblox ou le jeu, sélectionner **CABLE Output** comme microphone, une fois. **CABLE Input est la sortie de MicMix ; CABLE Output est l’entrée des applications.**
 5. Garder le casque comme sortie Windows. Laisser MicMix ouvert dans la zone de notification. Fermer la fenêtre de paramètres conserve le mixage.

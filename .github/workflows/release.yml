@@ -1,0 +1,48 @@
+name: Release
+
+# Pousser un tag vX.Y.Z publie une release GitHub avec MicMix.exe
+# (exécutable unique, autonome : aucun runtime .NET à installer).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Compilation et tests
+        shell: pwsh
+        run: ./build.ps1
+
+      - name: Exécutable autonome
+        shell: pwsh
+        run: |
+          dotnet publish src/MicMix.App/MicMix.App.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:RestoreLockedMode=false `
+            -o dist --nologo
+          if ($LASTEXITCODE) { throw 'Échec de publication.' }
+
+      - name: Release GitHub
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          ## Installation
+
+          1. Installer **VB-CABLE** : https://vb-audio.com/Cable/ (``VBCABLE_Setup_x64.exe`` en administrateur, **Install Driver**, puis redémarrer).
+          2. Télécharger **MicMix.exe** ci-dessous et le lancer. Rien d'autre à installer.
+
+          Windows SmartScreen peut avertir (exécutable non signé) : **Informations complémentaires → Exécuter quand même**.
+          "@
+          gh release create $env:GITHUB_REF_NAME dist/MicMix.exe --title "MicMix $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes $notes --generate-notes
