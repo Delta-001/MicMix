@@ -77,6 +77,6 @@
       </StackPanel>
     </ScrollViewer>
 
-    <Border Grid.Row="2" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,1,0,0" Padding="24,12"><DockPanel><Button Content="Terminé" DockPanel.Dock="Right" Click="DoneClick"/><TextBlock x:Name="SaveStatus" Text="Enregistrement automatique" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,12,0"/></DockPanel></Border>
+    <Border Grid.Row="2" BorderBrush="{StaticResource HairlineBrush}" BorderThickness="0,1,0,0" Padding="24,12"><DockPanel><Button Content="Terminé" DockPanel.Dock="Right" Click="DoneClick"/><Button x:Name="UpdateButton" DockPanel.Dock="Right" Margin="0,0,8,0" Click="UpdateClick" AutomationProperties.AutomationId="UpdateMicMix"/><TextBlock x:Name="SaveStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,12,0"/></DockPanel></Border>
   </Grid>
 </Window>

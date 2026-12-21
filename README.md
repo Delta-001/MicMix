@@ -1,4 +1,4 @@
-# MicMix 1.3 — Windows
+# MicMix 1.4 — Windows
 
 Votre microphone reste dans le mix. Le clic sur le petit overlay ou **F8** ajoute / retire le son PC. Les applications conservent toujours la même entrée microphone virtuelle.
 
@@ -8,6 +8,11 @@ Votre microphone reste dans le mix. Le clic sur le petit overlay ou **F8** ajout
 2. Télécharger **[MicMix.exe](https://github.com/Delta-001/MicMix/releases/latest/download/MicMix.exe)** depuis la [dernière release](https://github.com/Delta-001/MicMix/releases/latest) et le lancer. C’est un exécutable unique : aucun runtime .NET à installer.
 
 Windows SmartScreen peut afficher un avertissement (exécutable non signé) : **Informations complémentaires → Exécuter quand même**. Détails ci-dessous dans [Première configuration](#première-configuration).
+
+## Nouveautés 1.4
+
+- **Bouton « Mettre à jour »** dans les paramètres : un clic cherche une nouvelle version, un second l’installe et redémarre MicMix. Aucune recherche n’est faite sans clic. Le fichier vient des releases GitHub du projet et son empreinte SHA-256 est vérifiée avant l’installation.
+- **Icône Windows** redessinée pour les petites tailles, et assortie dans la zone de notification.
 
 ## Nouveautés 1.3
 
@@ -71,7 +76,7 @@ L’overlay est une fenêtre Windows normale au premier plan, sans injection ni 
 
 ## Audio et robustesse
 
-- C# / WPF / .NET 9, NAudio 2.2.1, WASAPI partagé. Aucun Electron, service permanent, serveur réseau ou enregistrement audio sur disque.
+- C# / WPF / .NET 9, NAudio 2.2.1, WASAPI partagé. Aucun Electron, service permanent, serveur réseau ou enregistrement audio sur disque. Seul le bouton « Mettre à jour » se connecte à Internet (GitHub).
 - Capture au format natif du périphérique, conversion float, mono vers stéréo / réduction surround (LFE exclu), rééchantillonnage WDL vers 48 kHz. Le mixeur est indépendant de l’UI.
 - Tampon demandé à la capture : 20 ms ; sortie : 30 ms. **Ce sont des paramètres, pas une latence totale mesurée.** Le pilote, les tampons Windows et Discord ajoutent leur propre délai.
 - Compensation de dérive d’horloge par branche : ratio de rééchantillonnage ajusté en continu (régulation sur ~5 s, ±0,5 % max) autour d’un tampon cible adaptatif (20 à 80 ms). Une interruption de la capture reconstruit ce tampon avant de reprendre, plutôt que de produire une suite de micro-coupures.

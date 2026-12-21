@@ -1,5 +1,13 @@
 # Validation MicMix — 9 septembre 2026
 
+## Mise à jour 1.4 : bouton « Mettre à jour » et icône — 21 décembre 2026
+
+Compilation Release sans avertissement ; **28 / 28 tests passent**.
+
+- Mise à jour complète essayée sur une copie isolée (autre dossier de paramètres, serveur local) par de vrais clics sur le bouton : empreinte fausse refusée sans effet, 1.3.9 → 1.4.0 → 1.4.1 en environ 4 s chacune, paramètres conservés, aucun fichier résiduel, message clair hors connexion.
+- Lecture et téléchargement de la release 1.3.1 réelle sur GitHub, empreinte conforme.
+- L’exécutable n’est pas signé : la vérification garantit que le fichier est bien celui publié sur le dépôt GitHub, pas l’identité de son auteur.
+
 ## Mise à jour 1.3.1 : vidéos trop fortes — 21 décembre 2026
 
 Signalement après un essai sur Discord. Reproduit par simulation avec micro et PC à 200 % : vidéo forte environ 17 dB au-dessus de la voix, voix baissée de 3 dB par le limiteur commun. Correction : le son PC est ramené à −18 dBFS RMS et 0,6 en crête **avant** le mixage. Signaux synthétiques ; à confirmer par un nouvel essai sur Discord.

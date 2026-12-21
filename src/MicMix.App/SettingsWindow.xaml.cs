@@ -14,6 +14,7 @@ public partial class SettingsWindow : Window
     private bool? previousEnabled;
     private ExclusionsWindow? exclusionsWindow;
     private string[]? previousExclusions;
+    private string updateMessage = "";
     public SettingsWindow(App app)
     {
         this.app = app; InitializeComponent();
@@ -25,6 +26,7 @@ public partial class SettingsWindow : Window
         FilterApplications.IsChecked = app.Settings.FilterApplications;
         Closed += (_, _) => exclusionsWindow?.Close();
         OverlayMode.SelectedIndex = app.Settings.OverlayMode == "Hidden" ? 1 : app.Settings.OverlayMode == "Applications" ? 2 : 0;
+        SaveStatus.Text = $"MicMix {Updater.Current} · enregistrement automatique";
         loading = false; RefreshDevices(); Update();
     }
     public void RefreshDevices()
@@ -82,6 +84,8 @@ public partial class SettingsWindow : Window
             AutomationProperties.SetName(ToggleButton, app.Settings.PcEnabled ? "Couper le son PC" : "Activer le son PC");
         }
         ToggleKey.Text = app.Settings.Hotkey;
+        UpdateButton.Content = app.Updater.Label; UpdateButton.IsEnabled = !app.Updater.Busy;
+        if (updateMessage != app.Updater.Message) SaveStatus.Text = updateMessage = app.Updater.Message;
         MicPercent.Text = $"{MicVolume.Value:0} %"; PcPercent.Text = $"{PcVolume.Value:0} %";
         MicMeter.Value = s.MicrophoneRunning ? app.Engine.Mixer.MicrophonePeak : 0;
         PcMeter.Value = s.PcRunning ? app.Engine.Mixer.PcPeak : 0;
@@ -132,6 +136,7 @@ public partial class SettingsWindow : Window
     private void RefreshClick(object sender, RoutedEventArgs e) { inventoryKey = ""; RefreshDevices(); app.Engine.Retry(); }
     private void CableClick(object sender, RoutedEventArgs e)
     { try { Process.Start(new ProcessStartInfo("https://vb-audio.com/Cable/") { UseShellExecute = true }); } catch (Exception ex) { SaveStatus.Text = ex.Message; } }
+    private async void UpdateClick(object sender, RoutedEventArgs e) { var click = app.Updater.ClickAsync(); Update(); await click; Update(); }
     private bool CommitHotkey()
     {
         if (app.Hotkey.TrySet(HotkeyText.Text.Trim(), out string error))

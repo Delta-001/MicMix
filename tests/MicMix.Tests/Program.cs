@@ -10,6 +10,7 @@ internal static class Program
 {
     private static readonly List<object> results = [];
     private static int failures;
+    private static double last;
     [STAThread]
     private static int Main(string[] args)
     {
@@ -254,6 +255,37 @@ internal static class Program
             Console.WriteLine($"Inventory: {inventory.Outputs.Length+inventory.Microphones.Length} endpoints in {watch.Elapsed.TotalMilliseconds:F0} ms");
             Check(watch.ElapsedMilliseconds<500,$"Inventory took {watch.ElapsedMilliseconds} ms");
         });
+        Test("Update: only a newer, verifiable MicMix.exe from the project's releases is accepted", () =>
+        {
+            string hash=new('a',64);
+            string Release(string tag,string name="MicMix.exe",string url="https://github.com/Delta-001/MicMix/releases/download/v9/MicMix.exe",string? digest=null)=>
+                JsonSerializer.Serialize(new{tag_name=tag,assets=new[]{new{name="notes.txt",size=1L,digest="",browser_download_url=""},new{name,size=1000L,digest=digest??"sha256:"+hash,browser_download_url=url}}});
+            var current=new Version(1,9,0,0);
+            foreach(string tag in new[]{"v1.9.0","v1.8.9","1.9","v0.99.9"})Check(UpdatePackage.Parse(Release(tag),current)==null,"Not newer: "+tag);
+            var update=UpdatePackage.Parse(Release("v1.10.0"),current);Check(update!=null&&update.Version==new Version(1,10,0)&&update.Sha256==hash&&update.Size==1000,"1.10 is newer than 1.9");
+            foreach(string bad in new[]{Release("latest"),Release("v2.0.0",name:"Other.exe"),Release("v2.0.0",digest:""),Release("v2.0.0",digest:"md5:"+hash),
+                Release("v2.0.0",url:"https://example.com/MicMix.exe"),Release("v2.0.0",url:"http://github.com/Delta-001/MicMix/releases/download/v2/MicMix.exe"),Release("v2.0.0",url:"https://github.com/Someone/MicMix/releases/download/v2/MicMix.exe")})
+                Throws<InvalidDataException>(()=>UpdatePackage.Parse(bad,current),"Accepted: "+bad);
+        });
+        Test("Update: altered or truncated downloads are deleted, the swap keeps a way back", () =>
+        {
+            var folder=Path.Combine(Path.GetTempPath(),"MicMix-tests-"+Guid.NewGuid());Directory.CreateDirectory(folder);
+            try
+            {
+                var content=new byte[700_000];new Random(1).NextBytes(content);string exe=Path.Combine(folder,"MicMix.exe"),downloaded=exe+".new";
+                var update=new UpdateInfo(new(2,0,0),new("https://github.com/x"),content.Length,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content)).ToLowerInvariant());
+                void Download(byte[] served){using var client=new System.Net.Http.HttpClient(new Served(served));UpdatePackage.DownloadAsync(client,update,downloaded,x=>last=x).GetAwaiter().GetResult();}
+                var altered=(byte[])content.Clone();altered[350_000]^=1;
+                foreach(var bad in new[]{altered,content[..^1],[..content,0],[]}){Throws<InvalidDataException>(()=>Download(bad),"Bad download accepted");Check(!File.Exists(downloaded),"Bad download kept");}
+                Download(content);Near(last,1,0);Check(File.ReadAllBytes(downloaded).SequenceEqual(content),"Download differs");
+                File.WriteAllText(exe,"previous");File.WriteAllText(exe+".old","older");
+                UpdatePackage.Swap(exe,downloaded);Check(File.ReadAllBytes(exe).SequenceEqual(content)&&File.ReadAllText(exe+".old")=="previous"&&!File.Exists(downloaded),"Swap");
+                UpdatePackage.Restore(exe);Check(File.ReadAllText(exe)=="previous","Restore");
+                Throws<FileNotFoundException>(()=>UpdatePackage.Swap(exe,downloaded),"Missing download");Check(File.ReadAllText(exe)=="previous","Executable lost after a failed swap");
+                File.WriteAllText(exe+".old","");File.WriteAllText(downloaded,"");UpdatePackage.CleanUp(exe);Check(Directory.GetFiles(folder).Length==1,"Leftovers");
+            }
+            finally {Directory.Delete(folder,true);}
+        });
         Test("Saved device loss never silently selects a different microphone", () =>
         {
             AudioDevice[] devices=[new("a","Micro A",false,""),new("b","Micro B",false,""),new("v","CABLE Output",true,"")];
@@ -390,6 +422,9 @@ internal static class Program
     private static void Test(string name,Action action)
     {var sw=Stopwatch.StartNew();try{action();Console.WriteLine("PASS "+name);results.Add(new{name,passed=true,ms=sw.ElapsedMilliseconds});}catch(Exception ex){failures++;Console.WriteLine("FAIL "+name+": "+ex.Message);results.Add(new{name,passed=false,error=ex.ToString(),ms=sw.ElapsedMilliseconds});}}
     private static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
+    private static void Throws<T>(Action action,string message)where T:Exception{try{action();}catch(T){return;}throw new Exception(message);}
+    private sealed class Served(byte[] content):System.Net.Http.HttpMessageHandler
+    {protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request,CancellationToken token)=>Task.FromResult(new System.Net.Http.HttpResponseMessage{Content=new System.Net.Http.ByteArrayContent(content)});}
     private static void Near(double actual,double expected,double tolerance)=>Check(Math.Abs(actual-expected)<=tolerance,$"{actual} != {expected}");
     private static byte[] Floats(float[] data){var bytes=new byte[data.Length*4];Buffer.BlockCopy(data,0,bytes,0,bytes.Length);return bytes;}
     private sealed class Constant(float value):ISampleProvider

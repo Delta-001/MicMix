@@ -12,6 +12,7 @@ public partial class App : Application
     public SettingsStore Store { get; private set; } = null!;
     public AudioEngine Engine { get; private set; } = null!;
     public GlobalHotkey Hotkey { get; private set; } = null!;
+    public Updater Updater { get; private set; } = null!;
     public string HotkeyError { get; set; } = "";
     public bool OverlayQa { get; private set; }
     private OverlayWindow? overlay;
@@ -43,12 +44,14 @@ public partial class App : Application
             try { using var quit = EventWaitHandle.OpenExisting(@"Local\MicMix.Quit." + Environment.UserName); quit.Set(); } catch (WaitHandleCannotBeOpenedException) { }
             Shutdown(); return;
         }
+        Updater.WaitForPrevious(e.Args);
         instance = new Mutex(true, @"Local\MicMix.V1." + Environment.UserName, out bool first);
         showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MicMix.Show." + Environment.UserName);
         if (!first) { showRequest.Set(); Shutdown(); return; }
         showWait = ThreadPool.RegisterWaitForSingleObject(showRequest, (_, _) => Dispatcher.BeginInvoke(new Action(ShowSettings)), null, -1, false);
         quitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MicMix.Quit." + Environment.UserName);
         quitWait = ThreadPool.RegisterWaitForSingleObject(quitRequest, (_, _) => Dispatcher.BeginInvoke(new Action(Quit)), null, -1, false);
+        Updater = new Updater(this);
         Store = new SettingsStore(Path.Combine(Log.Folder, "settings.json"));
         bool firstRun = !File.Exists(Store.Path);
         Settings = Store.Load();
@@ -77,6 +80,7 @@ public partial class App : Application
             if (++ticks % 13 == 0) { ApplyVisibility(); settingsWindow?.RefreshDevices(); }
         };
         timer.Start(); ApplyVisibility(); RefreshState();
+        Updater.Completed(e.Args);
         if (!e.Args.Contains("--background") || firstRun || HotkeyError.Length > 0) ShowSettings();
         if (HotkeyError.Length > 0) tray.ShowBalloonTip(5000, "MicMix · raccourci indisponible", HotkeyError, Forms.ToolTipIcon.Warning);
         Log.Write("MicMix démarré.");
@@ -144,10 +148,15 @@ public partial class App : Application
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         graphics.Clear(System.Drawing.Color.Transparent);
-        using var brush = new SolidBrush(enabled ? System.Drawing.Color.FromArgb(91, 224, 180) : System.Drawing.Color.FromArgb(156, 156, 157));
-        graphics.FillEllipse(brush, 1, 1, 30, 30);
-        using var pen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(7, 8, 10), 3);
-        graphics.DrawLine(pen, 10, 12, 10, 21); graphics.DrawLine(pen, 16, 8, 16, 24); graphics.DrawLine(pen, 22, 12, 22, 21);
+        // MicMix.ico in small: a dark tile stays visible on light and dark taskbars, only the bars change colour.
+        using var tile = new System.Drawing.Drawing2D.GraphicsPath();
+        foreach (var (x, y, angle) in new[] { (1, 1, 180), (17, 1, 270), (17, 17, 0), (1, 17, 90) }) tile.AddArc(x, y, 14, 14, angle, 90);
+        tile.CloseFigure();
+        using var background = new SolidBrush(System.Drawing.Color.FromArgb(13, 13, 13));
+        using var border = new System.Drawing.Pen(System.Drawing.Color.FromArgb(106, 107, 108), 2);
+        graphics.FillPath(background, tile); graphics.DrawPath(border, tile);
+        using var bars = new System.Drawing.Pen(enabled ? System.Drawing.Color.FromArgb(91, 224, 180) : System.Drawing.Color.FromArgb(205, 205, 205), 4) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round };
+        graphics.DrawLine(bars, 9, 13, 9, 19); graphics.DrawLine(bars, 16, 8, 16, 24); graphics.DrawLine(bars, 23, 11, 23, 21);
         var handle = bitmap.GetHicon();
         try { using var icon = Icon.FromHandle(handle); return (Icon)icon.Clone(); }
         finally { DestroyIcon(handle); }
