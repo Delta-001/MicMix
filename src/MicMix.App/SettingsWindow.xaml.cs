@@ -17,6 +17,7 @@ public partial class SettingsWindow : Window
         this.app = app; InitializeComponent();
         SourceInitialized += (_, _) => Native.UseDarkTitleBar(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         MicVolume.Value = app.Settings.MicrophoneVolume * 100; PcVolume.Value = app.Settings.PcVolume * 100;
+        DuckWhileSpeaking.IsChecked = app.Settings.DuckWhileSpeaking; DuckLevel.Value = app.Settings.DuckingLevel * 100;
         HotkeyText.Text = app.Settings.Hotkey; ApplicationFilter.Text = app.Settings.ApplicationFilter;
         Startup.IsChecked = app.Settings.StartWithWindows;
         FilterApplications.IsChecked = app.Settings.FilterApplications;
@@ -76,6 +77,8 @@ public partial class SettingsWindow : Window
         MicPercent.Text = $"{MicVolume.Value:0} %"; PcPercent.Text = $"{PcVolume.Value:0} %";
         MicMeter.Value = s.MicrophoneRunning ? app.Engine.Mixer.MicrophonePeak : 0;
         PcMeter.Value = s.PcRunning ? app.Engine.Mixer.PcPeak : 0;
+        DuckPercent.Text = $"{DuckLevel.Value:0} %"; DuckLevel.IsEnabled = app.Settings.DuckWhileSpeaking;
+        DuckHelp.Text = app.Engine.Mixer.Ducking ? "Voix détectée · son PC baissé" : "Concerne le son envoyé dans le micro virtuel. Votre casque ne change pas.";
         var sync = app.Engine.MicrophoneSync;
         LimiterText.Text = (app.Engine.Mixer.Limiting ? "Limiteur en action · réduisez les volumes si nécessaire" : "Protection anti-saturation active")
             + (sync is { } m ? $"\nMicro synchronisé · tampon {m.LatencyMs:0} ms (cible {m.TargetMs:0}) · compensation d’horloge {m.CorrectionPpm:+0;-0;0} ppm{(m.Glitches > 0 ? $" · {m.Glitches} resynchronisation(s)" : "")}" : "");
@@ -93,6 +96,14 @@ public partial class SettingsWindow : Window
     {
         if (loading) return;
         app.Settings.MicrophoneVolume = (float)MicVolume.Value / 100; app.Settings.PcVolume = (float)PcVolume.Value / 100;
+        app.Engine.Update(app.Settings); app.SaveDebounced(); Update();
+    }
+    private void DuckingClick(object sender, RoutedEventArgs e)
+    { app.Settings.DuckWhileSpeaking = DuckWhileSpeaking.IsChecked == true; app.Engine.Update(app.Settings); Persist(); Update(); }
+    private void DuckLevelChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (loading) return;
+        app.Settings.DuckingLevel = (float)DuckLevel.Value / 100;
         app.Engine.Update(app.Settings); app.SaveDebounced(); Update();
     }
     private void ToggleClick(object sender, RoutedEventArgs e) => app.Toggle();

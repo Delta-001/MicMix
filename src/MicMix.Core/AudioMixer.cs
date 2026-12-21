@@ -127,11 +127,20 @@ public sealed class AudioMixer : ISampleProvider
     private float[] micScratch = [], pcScratch = [];
     private volatile bool enabled;
     private volatile float microphoneVolume = 1, pcVolume = .35f;
-    private float gate, limiter = 1;
+    private readonly PeakLimiter limiter = new();
+    private readonly VoiceDucker ducker = new();
+    private volatile bool duckingEnabled;
+    private volatile float duckingLevel = .3f;
+    private float gate;
     public float MicrophonePeak { get; private set; }
     public float PcPeak { get; private set; }
     public float OutputPeak { get; private set; }
     public bool Limiting { get; private set; }
+    /// <summary>True while the PC branch is lowered because the microphone carries a voice.</summary>
+    public bool Ducking { get; private set; }
+    public bool DuckingEnabled { get => duckingEnabled; set => duckingEnabled = value; }
+    /// <summary>Share of the PC volume kept while speaking.</summary>
+    public float DuckingLevel { get => duckingLevel; set => duckingLevel = float.IsFinite(value) ? Math.Clamp(value, 0, 1) : .3f; }
     public long FramesRendered { get; private set; }
     public bool PcEnabled { get => enabled; set => enabled = value; }
     public float MicrophoneVolume { get => microphoneVolume; set => microphoneVolume = float.IsFinite(value) ? Math.Clamp(value, 0, 2) : 1; }
@@ -154,24 +163,25 @@ public sealed class AudioMixer : ISampleProvider
         float micGain = microphoneVolume, pcGain = pcVolume;
         float micPeak = 0, pcPeak = 0, outputPeak = 0;
         bool limiting = false;
+        // A microphone turned down to 0 is not heard, so it must not lower the PC audio either.
+        bool duck = duckingEnabled && micGain > 0;
+        float duckLevel = duckingLevel;
         for (int i = 0; i < count; i += 2)
         {
             // 4 ms anti-click ramp. The mic path never depends on this gate.
             gate = Math.Clamp(gate + (enabled ? 1f : -1f) / 192, 0, 1);
-            float ml = Finite(micScratch[i]) * micGain, mr = Finite(micScratch[i + 1]) * micGain;
-            float pl = Finite(pcScratch[i]) * pcGain, pr = Finite(pcScratch[i + 1]) * pcGain;
+            float ml = Finite(micScratch[i]), mr = Finite(micScratch[i + 1]);
+            float pcLevel = pcGain * ducker.Next(ml, mr, duck, duckLevel);
+            ml *= micGain; mr *= micGain;
+            float pl = Finite(pcScratch[i]) * pcLevel, pr = Finite(pcScratch[i + 1]) * pcLevel;
             micPeak = Math.Max(micPeak, Math.Max(Math.Abs(ml), Math.Abs(mr)));
             pcPeak = Math.Max(pcPeak, Math.Max(Math.Abs(pl), Math.Abs(pr)));
             float l = ml + pl * gate, r = mr + pr * gate;
-            float peak = Math.Max(Math.Abs(l), Math.Abs(r));
-            float required = peak > .98f ? .98f / peak : 1;
-            limiter = required < limiter ? required : Math.Min(required, limiter + .0001f);
-            limiting |= limiter < .999f;
-            target[offset + i] = Math.Clamp(l * limiter, -.98f, .98f);
-            target[offset + i + 1] = Math.Clamp(r * limiter, -.98f, .98f);
-            outputPeak = Math.Max(outputPeak, peak * limiter);
+            limiting |= limiter.Process(ref l, ref r) < .999f;
+            target[offset + i] = l; target[offset + i + 1] = r;
+            outputPeak = Math.Max(outputPeak, Math.Max(Math.Abs(l), Math.Abs(r)));
         }
-        MicrophonePeak = micPeak; PcPeak = pcPeak; OutputPeak = outputPeak; Limiting = limiting;
+        MicrophonePeak = micPeak; PcPeak = pcPeak; OutputPeak = outputPeak; Limiting = limiting; Ducking = duck && enabled && ducker.Speaking;
         FramesRendered += count / 2;
         return count;
     }

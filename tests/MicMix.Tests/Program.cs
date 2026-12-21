@@ -42,7 +42,7 @@ internal static class Program
         {
             var mixer = new AudioMixer { PcVolume = 1 };
             mixer.SetMicrophone(new Constant(.2f)); mixer.SetPc(new Constant(.3f));
-            var block = new float[960];
+            var block = new float[960]; mixer.Read(block, 0, block.Length); // fills the limiter look-ahead (2 ms)
             for (int i = 0; i < 2000; i++)
             {
                 mixer.PcEnabled = i % 2 != 0; mixer.Read(block, 0, block.Length);
@@ -160,6 +160,80 @@ internal static class Program
                 File.WriteAllText(store.Path,"broken json"); Check(store.Load().Hotkey=="F8" && store.LastError!=null,"Corruption recovery failed");
             }
             finally {Directory.Delete(folder,true);}
+        });
+        Test("Damaged settings are set aside and the previous save is restored; deleting them resets", () =>
+        {
+            var folder=Path.Combine(Path.GetTempPath(),"MicMix-tests-"+Guid.NewGuid());Directory.CreateDirectory(folder);
+            try
+            {
+                var store=new SettingsStore(Path.Combine(folder,"settings.json"));
+                store.Save(new Settings{Hotkey="F4"});store.Save(new Settings{Hotkey="F4",PcVolume=2});
+                foreach(string damage in new[]{"broken json","",new string('\0',600),"null"})
+                {
+                    File.WriteAllText(store.Path,damage);var restored=store.Load();
+                    Check(restored.Hotkey=="F4"&&store.LastError!=null,"Backup not restored");
+                    Check(File.ReadAllText(store.Path+".corrupt")==damage,"Damaged file lost");
+                    Check(new SettingsStore(store.Path).Load().Hotkey=="F4","Restored settings lost after a crash");
+                    Check(store.Save(restored)&&store.LastError==null,"Save after recovery");
+                }
+                File.Delete(store.Path);Check(store.Load().Hotkey=="F8"&&store.LastError==null,"Manual reset broken");
+            }
+            finally {Directory.Delete(folder,true);}
+        });
+        Test("Look-ahead limiter: ceiling respected, no gain step on a sudden peak, unity gain below it", () =>
+        {
+            var limiter=new PeakLimiter();var random=new Random(3);
+            for(int i=0;i<200000;i++)
+            {
+                float l=(float)(random.NextDouble()*8-4)*(i/2000%3==0?1:.1f),r=l*.5f;float gain=limiter.Process(ref l,ref r);
+                Check(Math.Abs(l)<=.98f&&gain<=1,"Ceiling");
+            }
+            limiter=new PeakLimiter();float previous=1,largest=0;
+            for(int i=0;i<2000;i++)
+            {
+                float x=i<1000?.5f:3f,y=x,raw=i-(PeakLimiter.Lookahead-1)<1000?.5f:3f;float gain=limiter.Process(ref x,ref y);
+                largest=Math.Max(largest,Math.Abs(gain-previous));previous=gain;
+                if(i>=PeakLimiter.Lookahead)Check(raw*gain<=.98001f,$"Peak reached the safety clamp at {i}: {raw*gain}");
+                if(i<1000&&i>=PeakLimiter.Lookahead)Near(x,.5,.00001);
+            }
+            Check(largest<.01,$"Gain step {largest}");
+        });
+        Test("Voice lowers PC audio, then it comes back; noise, clicks and a muted microphone do not", () =>
+        {
+            double Pc(AudioMixer mix,double seconds)
+            {   // Microphone and PC on opposite signs of the stereo image: the difference isolates the PC branch.
+                var b=new float[960];double sum=0;int n=(int)(seconds*100);
+                for(int i=0;i<n;i++){mix.Read(b,0,b.Length);if(i>=n-10)for(int j=0;j<960;j+=2)sum+=Math.Abs(b[j]-b[j+1]);}
+                return sum/4800;
+            }
+            AudioMixer Create(ISampleProvider mic){var m=new AudioMixer{PcEnabled=true,PcVolume=1,DuckingEnabled=true,DuckingLevel=.25f};m.SetMicrophone(mic);m.SetPc(new LeftOnly(.4f));return m;}
+            var voice=new Voice();var mixer=Create(voice);
+            Near(Pc(mixer,1),.4,.005);Check(!mixer.Ducking,"Ducked in silence");
+            voice.Amplitude=.1f;Near(Pc(mixer,.5),.1,.01);Check(mixer.Ducking,"Voice not detected");
+            Near(Pc(mixer,20),.1,.01); // long speech with syllable pauses
+            voice.Amplitude=0;Near(Pc(mixer,.3),.1,.01);Near(Pc(mixer,3),.4,.01);
+            voice.Amplitude=.1f;mixer.MicrophoneVolume=0;Near(Pc(mixer,3),.4,.01);mixer.MicrophoneVolume=1;Near(Pc(mixer,1),.1,.01);
+            mixer.DuckingEnabled=false;Near(Pc(mixer,3),.4,.01);
+            mixer=Create(new Noise(.02f));Pc(mixer,15);Near(Pc(mixer,2),.4,.01); // steady fan noise, about -40 dBFS
+            mixer=Create(new Clicks());Near(Pc(mixer,5),.4,.01);
+        });
+        Test("Audio thread priority is raised by Windows, then given back", () =>
+        {
+            int raised=0,restored=0;bool accepted=false;
+            var thread=new Thread(()=>{accepted=AudioThread.Boost("Pro Audio");raised=CurrentPriority();AudioThread.Restore();restored=CurrentPriority();});thread.Start();thread.Join();
+            if(!accepted){Console.WriteLine("SKIP: MMCSS unavailable in this session");return;}
+            Check(raised>restored+5,$"Priority {raised}, then {restored}");
+        });
+        Test("Device inventory matches Windows and stays fast", () =>
+        {
+            // Build servers have no audio service: nothing to compare there.
+            try{using var probe=new MMDeviceEnumerator();probe.EnumerateAudioEndPoints(DataFlow.All,DeviceState.Active);}catch(Exception ex){Console.WriteLine("SKIP: no Windows audio service — "+ex.Message);return;}
+            Devices.Read();var watch=Stopwatch.StartNew();var inventory=Devices.Read();watch.Stop();
+            using var enumerator=new MMDeviceEnumerator();
+            foreach(var (flow,list) in new[]{(DataFlow.Render,inventory.Outputs),(DataFlow.Capture,inventory.Microphones)})
+                Check(enumerator.EnumerateAudioEndPoints(flow,DeviceState.Active).Select(x=>x.ID+"|"+x.FriendlyName).SequenceEqual(list.Select(x=>x.Id+"|"+x.Name)),"Inventory differs from NAudio");
+            Console.WriteLine($"Inventory: {inventory.Outputs.Length+inventory.Microphones.Length} endpoints in {watch.Elapsed.TotalMilliseconds:F0} ms");
+            Check(watch.ElapsedMilliseconds<500,$"Inventory took {watch.ElapsedMilliseconds} ms");
         });
         Test("Saved device loss never silently selects a different microphone", () =>
         {
@@ -301,6 +375,25 @@ internal static class Program
     private static byte[] Floats(float[] data){var bytes=new byte[data.Length*4];Buffer.BlockCopy(data,0,bytes,0,bytes.Length);return bytes;}
     private sealed class Constant(float value):ISampleProvider
     {public WaveFormat WaveFormat=>WaveFormat.CreateIeeeFloatWaveFormat(48000,2);public int Read(float[] buffer,int offset,int count){Array.Fill(buffer,value,offset,count);return count;}}
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    private static int CurrentPriority(){uint id=GetCurrentThreadId();using var process=Process.GetCurrentProcess();return process.Threads.Cast<ProcessThread>().First(x=>x.Id==id).CurrentPriority;}
+    private abstract class Generated:ISampleProvider
+    {
+        private long frame;
+        public WaveFormat WaveFormat=>WaveFormat.CreateIeeeFloatWaveFormat(48000,2);
+        protected abstract float Next(long frame);
+        public int Read(float[] buffer,int offset,int count){for(int i=0;i<count;i+=2)buffer[offset+i]=buffer[offset+i+1]=Next(frame++);return count;}
+    }
+    // 200 Hz bursts of 250 ms separated by 100 ms pauses, like syllables.
+    private sealed class Voice:Generated
+    { public float Amplitude;protected override float Next(long f)=>f%16800<12000?Amplitude*(float)Math.Sin(2*Math.PI*200*f/48000):0; }
+    private sealed class Noise(float amplitude):Generated
+    { private readonly Random random=new(5);protected override float Next(long f)=>amplitude*(float)(random.NextDouble()*2-1); }
+    // Loud 5 ms clicks, four per second.
+    private sealed class Clicks:Generated
+    { protected override float Next(long f)=>f%12000<240?.5f*(float)Math.Sin(2*Math.PI*3000*f/48000):0; }
+    private sealed class LeftOnly(float value):ISampleProvider
+    {public WaveFormat WaveFormat=>WaveFormat.CreateIeeeFloatWaveFormat(48000,2);public int Read(float[] buffer,int offset,int count){for(int i=0;i<count;i+=2){buffer[offset+i]=value;buffer[offset+i+1]=0;}return count;}}
     private sealed class Tone(double frequency,float amplitude):ISampleProvider
     {
         private long frame;

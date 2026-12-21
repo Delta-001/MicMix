@@ -52,6 +52,7 @@ public partial class App : Application
         Store = new SettingsStore(Path.Combine(Log.Folder, "settings.json"));
         bool firstRun = !File.Exists(Store.Path);
         Settings = Store.Load();
+        if (Store.LastError != null) Log.Write(Store.LastError);
         Hotkey = new GlobalHotkey();
         if (!Hotkey.TrySet(Settings.Hotkey, out var error)) HotkeyError = error;
         Hotkey.Pressed += Toggle;

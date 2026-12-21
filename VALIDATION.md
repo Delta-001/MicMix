@@ -1,5 +1,15 @@
 # Validation MicMix — 9 septembre 2026
 
+## Mise à jour 1.3 : CPU, priorité audio, baisse du son PC — 21 décembre 2026
+
+Compilation Release sans avertissement ; **25 / 25 tests passent**. Tests matériels avec sons non relancés.
+
+- Inventaire de 23 périphériques : **2 470 ms → 6 ms**. Résultat identique à NAudio (identifiants, noms, ordre), vérifié par un test.
+- Moteur réel, 65 s, sortie Voicemeeter inutilisée, micro non ouvert, PC OFF, captures applicatives actives : **10,6 % → 2,4 %** d’un cœur. Threads de rendu et de capture applicative passés de la priorité 9 à 24 et 21.
+- Baisse du son PC, limiteur et restauration des paramètres : signaux et fichiers synthétiques uniquement.
+- Journal 1.2 du 19 octobre au 21 décembre : 8 393 resynchronisations du micro. Le lien avec la priorité des threads est une hypothèse.
+- À confirmer en usage réel : baisse du nombre de resynchronisations en jeu ; seuil de détection de la voix avec le micro réel.
+
 ## Mise à jour 1.2 : synchronisation d’horloge et sortie de veille — 19 octobre 2026
 
 Compilation Release (SDK .NET 9.0.315) sans erreur ni avertissement ; **20 / 20 tests passent** (`artifacts/test-results.json`). Tests matériels non relancés pour cette version : ils émettent des sons sur les câbles virtuels.

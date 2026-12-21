@@ -1,4 +1,4 @@
-# MicMix 1.2 — Windows
+# MicMix 1.3 — Windows
 
 Votre microphone reste dans le mix. Le clic sur le petit overlay ou **F8** ajoute / retire le son PC. Les applications conservent toujours la même entrée microphone virtuelle.
 
@@ -8,6 +8,14 @@ Votre microphone reste dans le mix. Le clic sur le petit overlay ou **F8** ajout
 2. Télécharger **[MicMix.exe](https://github.com/Delta-001/MicMix/releases/latest/download/MicMix.exe)** depuis la [dernière release](https://github.com/Delta-001/MicMix/releases/latest) et le lancer. C’est un exécutable unique : aucun runtime .NET à installer.
 
 Windows SmartScreen peut afficher un avertissement (exécutable non signé) : **Informations complémentaires → Exécuter quand même**. Détails ci-dessous dans [Première configuration](#première-configuration).
+
+## Nouveautés 1.3
+
+- **Son PC baissé quand vous parlez** : réglable dans les paramètres, activé par défaut (30 % du volume conservé). Seul le son envoyé dans le micro virtuel baisse, pas celui du casque. Le bruit de fond et les clics brefs sont ignorés.
+- **Beaucoup moins de CPU** : la lecture des périphériques ne prend plus que quelques millisecondes, contre 2,5 s toutes les 30 s avec 23 périphériques.
+- **Priorité audio Windows (MMCSS)** pour la capture et le rendu, afin qu’un jeu gourmand ne retarde plus le micro.
+- **Paramètres protégés** : la version précédente est gardée dans `settings.json.bak` et restaurée si le fichier est endommagé.
+- **Limiteur plus doux** : il anticipe les pics de 2 ms au lieu de réagir dessus.
 
 ## Nouveautés 1.2
 
@@ -66,14 +74,14 @@ L’overlay est une fenêtre Windows normale au premier plan, sans injection ni 
 - Tampon demandé à la capture : 20 ms ; sortie : 30 ms. **Ce sont des paramètres, pas une latence totale mesurée.** Le pilote, les tampons Windows et Discord ajoutent leur propre délai.
 - Compensation de dérive d’horloge par branche : ratio de rééchantillonnage ajusté en continu (régulation sur ~5 s, ±0,5 % max) autour d’un tampon cible adaptatif (20 à 80 ms). Une interruption de la capture reconstruit ce tampon avant de reprendre, plutôt que de produire une suite de micro-coupures.
 - La branche PC est consommée même en OFF pour éviter de rejouer des sons passés. Les anciens blocs sont abandonnés après un retard de consommation ; aucune file audio illimitée.
-- Limiteur stéréo à crête maximale 0,98, attaque immédiate, relâchement progressif. Il protège du dépassement numérique ; baisser les volumes reste préférable à une limitation permanente.
+- Limiteur stéréo à crête maximale 0,98, anticipation de 2 ms (ajoutée à la latence), relâchement progressif. Il protège du dépassement numérique ; baisser les volumes reste préférable à une limitation permanente.
 - Notifications audio Windows pour les déconnexions, formats et périphériques par défaut ; vérification de secours toutes les 30 s. Les flux défaillants sont relancés toutes les 1,8 s. L’inventaire est partagé et lu sans ouvrir les clients audio. Chaque branche se reconnecte indépendamment. La disparition de la source PC laisse le micro tourner.
 - Un périphérique explicitement sélectionné puis débranché reste sélectionné : pas de substitution silencieuse par un autre micro. Une coupure du micro physique, du câble, une mise en veille ou la fermeture de MicMix interrompt nécessairement la voix ; le mixeur reprend quand les périphériques reviennent.
 - La sortie ne peut pas être simultanément la source loopback. Les microphones virtuels connus sont exclus des microphones physiques proposés.
 
 ## Données et diagnostic
 
-Paramètres : `%LOCALAPPDATA%\MicMix\settings.json`. Journal technique sans audio : `%LOCALAPPDATA%\MicMix\micmix.log`, rotation à 1 Mo. Supprimer les paramètres, application fermée, rétablit les valeurs par défaut. Un JSON corrompu entraîne des valeurs de secours.
+Paramètres : `%LOCALAPPDATA%\MicMix\settings.json`. Journal technique sans audio : `%LOCALAPPDATA%\MicMix\micmix.log`, rotation à 1 Mo. Supprimer les paramètres, application fermée, rétablit les valeurs par défaut. Un JSON corrompu est mis de côté (`settings.json.corrupt`) et la sauvegarde précédente (`settings.json.bak`) est restaurée.
 
 Commandes :
 

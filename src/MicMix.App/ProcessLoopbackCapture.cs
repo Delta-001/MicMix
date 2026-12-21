@@ -31,6 +31,7 @@ public sealed class ProcessLoopbackCapture : IDisposable
         using var samplesReady = new AutoResetEvent(false);
         try
         {
+            AudioThread.Boost("Audio");
             client = Activate(pid);
             if (stop.WaitOne(0)) return;
             var format = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
@@ -66,6 +67,7 @@ public sealed class ProcessLoopbackCapture : IDisposable
             ready = false;
             try { if (started) client?.Stop(); } catch (Exception ex) { Log.Write(ex.Message); }
             client?.Dispose();
+            AudioThread.Restore();
         }
     }
     public void RequestStop() => stop.Set();

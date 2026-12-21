@@ -18,28 +18,12 @@ public static class Devices
     public static DeviceInventory Read()
     {
         using var enumerator = new MMDeviceEnumerator();
-        AudioDevice[] List(DataFlow flow)
-        {
-            var list = new List<AudioDevice>();
-            foreach (var device in enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active))
-            {
-                using (device)
-                {
-                    try
-                    {
-                        // Reading MixFormat would activate every endpoint (and its APOs) each poll.
-                        // The property-store blob detects format changes without opening audio clients.
-                        var key = PropertyKeys.PKEY_AudioEngine_DeviceFormat;
-                        string format = "format natif";
-                        if (device.Properties.Contains(key) && device.Properties[key].Value is byte[] bytes && bytes.Length >= 16)
-                            format = $"{BitConverter.ToInt32(bytes, 4)} Hz / {BitConverter.ToInt16(bytes, 2)} ch / {BitConverter.ToInt16(bytes, 14)} bit / {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16]}";
-                        list.Add(new(device.ID, device.FriendlyName, IsVirtual(device.FriendlyName), format));
-                    }
-                    catch (Exception ex) { Log.Write("Endpoint ignoré : " + ex.Message); }
-                }
-            }
-            return list.ToArray();
-        }
+        // Reading MixFormat would activate every endpoint (and its APOs) each poll.
+        // The property-store blob detects format changes without opening audio clients.
+        static AudioDevice[] List(DataFlow flow) => EndpointReader.Read((int)flow).Select(x => new AudioDevice(x.Id, x.Name, IsVirtual(x.Name),
+            x.Format is { Length: >= 16 } bytes
+                ? $"{BitConverter.ToInt32(bytes, 4)} Hz / {BitConverter.ToInt16(bytes, 2)} ch / {BitConverter.ToInt16(bytes, 14)} bit / {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16]}"
+                : "format natif")).ToArray();
         string Default(DataFlow flow, Role role)
         {
             try { using var d = enumerator.GetDefaultAudioEndpoint(flow, role); return d.ID; }
@@ -101,6 +85,8 @@ public sealed class AudioEngine : IDisposable
         Mixer.MicrophoneVolume = settings.MicrophoneVolume;
         Mixer.PcVolume = settings.PcVolume;
         Mixer.PcEnabled = settings.PcEnabled;
+        Mixer.DuckingLevel = settings.DuckingLevel;
+        Mixer.DuckingEnabled = settings.DuckWhileSpeaking;
         wake.Set();
     }
     public void Retry() => InvalidateInventory();
@@ -183,8 +169,8 @@ public sealed class AudioEngine : IDisposable
                 using var enumerator = new MMDeviceEnumerator();
                 outputDevice = enumerator.GetDevice(destination.Id);
                 output = new WasapiOut(outputDevice, AudioClientShareMode.Shared, true, 30);
-                output.PlaybackStopped += (_, e) => { if (e.Exception != null) Error(e.Exception); Interlocked.Exchange(ref outputFailed, 1); };
-                output.Init(new SampleToWaveProvider(Mixer));
+                output.PlaybackStopped += (_, e) => { AudioThread.Restore(); if (e.Exception != null) Error(e.Exception); Interlocked.Exchange(ref outputFailed, 1); };
+                output.Init(new SampleToWaveProvider(new BoostedProvider(Mixer)));
                 output.Play(); outputKey = newOutputKey;
             }
             catch (Exception ex) { Error(ex); StopOutput(); Publish("Sortie WASAPI indisponible — nouvelle tentative automatique."); return; }
@@ -307,10 +293,11 @@ public sealed class AudioEngine : IDisposable
                 capture.DataAvailable += (_, e) =>
                 {
                     if (disposed) return;
+                    AudioThread.Boost("Pro Audio");
                     try { Buffer.Add(e.Buffer, e.BytesRecorded); }
                     catch (Exception ex) { Failed = true; error(ex); }
                 };
-                capture.RecordingStopped += (_, e) => { if (!disposed) { Failed = true; if (e.Exception != null) error(e.Exception); } };
+                capture.RecordingStopped += (_, e) => { AudioThread.Restore(); if (!disposed) { Failed = true; if (e.Exception != null) error(e.Exception); } };
                 capture.StartRecording();
             }
             catch { capture.Dispose(); device.Dispose(); throw; }
