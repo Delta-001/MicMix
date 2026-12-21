@@ -8,7 +8,11 @@ namespace MicMix;
 internal static class Native
 {
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    internal static void UseDarkTitleBar(IntPtr hwnd) { int enabled = 1; DwmSetWindowAttribute(hwnd, 20, ref enabled, 4); }
+    internal static void UseDarkTitleBar(IntPtr hwnd)
+    {
+        int enabled = 1, canvas = 0x0A0807; // Window colour as BGR; the caption colour is ignored before Windows 11.
+        DwmSetWindowAttribute(hwnd, 20, ref enabled, 4); DwmSetWindowAttribute(hwnd, 35, ref canvas, 4);
+    }
     [StructLayout(LayoutKind.Sequential)] internal struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] internal static extern bool GetCursorPos(out Point point);

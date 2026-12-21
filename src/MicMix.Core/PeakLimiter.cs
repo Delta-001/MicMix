@@ -6,7 +6,7 @@ namespace MicMix.Core;
 public sealed class PeakLimiter
 {
     public const int Lookahead = 96;
-    public const float Ceiling = .98f;
+    private readonly float ceiling;
     private const float ReleasePerSample = .0001f;
     private readonly float[] left = new float[Lookahead], right = new float[Lookahead], held = new float[Lookahead];
     // Monotonic queue of candidate minima: constant cost per sample.
@@ -15,12 +15,12 @@ public sealed class PeakLimiter
     private long index;
     private float current = 1;
     private double sum = Lookahead;
-    public PeakLimiter() => Array.Fill(held, 1);
+    public PeakLimiter(float ceiling = .98f) { this.ceiling = ceiling; Array.Fill(held, 1); }
     /// <summary>Pushes one frame, replaces it by the limited frame from <see cref="Lookahead"/> - 1 samples ago. Returns the gain.</summary>
     public float Process(ref float l, ref float r)
     {
         float peak = Math.Max(Math.Abs(l), Math.Abs(r));
-        float required = peak > Ceiling ? Ceiling / peak : 1;
+        float required = peak > ceiling ? ceiling / peak : 1;
         if (size > 0 && minima[head].Index <= index - Lookahead) { head = (head + 1) % Lookahead; size--; }
         while (size > 0 && minima[(head + size - 1) % Lookahead].Gain >= required) size--;
         minima[(head + size++) % Lookahead] = (index, required);
@@ -31,8 +31,8 @@ public sealed class PeakLimiter
         index++;
         int oldest = (int)(index % Lookahead);
         float gain = (float)Math.Min(1, sum / Lookahead);
-        l = Math.Clamp(left[oldest] * gain, -Ceiling, Ceiling);
-        r = Math.Clamp(right[oldest] * gain, -Ceiling, Ceiling);
+        l = Math.Clamp(left[oldest] * gain, -ceiling, ceiling);
+        r = Math.Clamp(right[oldest] * gain, -ceiling, ceiling);
         return gain;
     }
 }

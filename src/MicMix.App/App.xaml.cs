@@ -60,13 +60,13 @@ public partial class App : Application
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
         overlay = new OverlayWindow(this);
         onIcon = CreateIcon(true); offIcon = CreateIcon(false);
-        var menu = new Forms.ContextMenuStrip();
-        trayToggle = new Forms.ToolStripMenuItem("PC Audio OFF", null, (_, _) => Toggle());
+        var menu = new Forms.ContextMenuStrip { Renderer = new DarkMenuRenderer(), ForeColor = System.Drawing.Color.FromArgb(244, 244, 246), ShowImageMargin = false, ShowCheckMargin = true };
+        trayToggle = new Forms.ToolStripMenuItem("Activer le son PC", null, (_, _) => Toggle());
         menu.Items.Add(trayToggle);
         menu.Items.Add("Paramètres", null, (_, _) => ShowSettings());
         menu.Items.Add("Afficher / masquer l’overlay", null, (_, _) => ToggleVisibility());
         menu.Items.Add(new Forms.ToolStripSeparator()); menu.Items.Add("Quitter", null, (_, _) => Quit());
-        tray = new Forms.NotifyIcon { Icon = offIcon, Text = "MicMix · PC Audio OFF", ContextMenuStrip = menu, Visible = true };
+        tray = new Forms.NotifyIcon { Icon = offIcon, Text = "MicMix · Micro uniquement", ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => ShowSettings();
         saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         saveTimer.Tick += (_, _) => { saveTimer.Stop(); Save(); };
@@ -90,7 +90,7 @@ public partial class App : Application
     private void RefreshState()
     {
         overlay?.Update(); settingsWindow?.Update();
-        if (trayToggle != null) { trayToggle.Text = Settings.PcEnabled ? "PC Audio ON · cliquer pour couper" : "PC Audio OFF · cliquer pour ajouter"; trayToggle.Checked = Settings.PcEnabled; }
+        if (trayToggle != null) { trayToggle.Text = Settings.PcEnabled ? "Couper le son PC" : "Activer le son PC"; trayToggle.Checked = Settings.PcEnabled; }
         if (tray != null) { tray.Icon = Settings.PcEnabled ? onIcon : offIcon; tray.Text = "MicMix · " + (Settings.PcEnabled ? "Micro + PC" : "Micro uniquement"); }
     }
     public void Save() { Store.Save(Settings); }
@@ -144,9 +144,9 @@ public partial class App : Application
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         graphics.Clear(System.Drawing.Color.Transparent);
-        using var brush = new SolidBrush(enabled ? System.Drawing.Color.FromArgb(91, 224, 180) : System.Drawing.Color.FromArgb(166, 176, 192));
+        using var brush = new SolidBrush(enabled ? System.Drawing.Color.FromArgb(91, 224, 180) : System.Drawing.Color.FromArgb(156, 156, 157));
         graphics.FillEllipse(brush, 1, 1, 30, 30);
-        using var pen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(20, 28, 36), 3);
+        using var pen = new System.Drawing.Pen(System.Drawing.Color.FromArgb(7, 8, 10), 3);
         graphics.DrawLine(pen, 10, 12, 10, 21); graphics.DrawLine(pen, 16, 8, 16, 24); graphics.DrawLine(pen, 22, 12, 22, 21);
         var handle = bitmap.GetHicon();
         try { using var icon = Icon.FromHandle(handle); return (Icon)icon.Clone(); }

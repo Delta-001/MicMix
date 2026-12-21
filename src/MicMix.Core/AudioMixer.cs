@@ -129,6 +129,8 @@ public sealed class AudioMixer : ISampleProvider
     private volatile float microphoneVolume = 1, pcVolume = .35f;
     private readonly PeakLimiter limiter = new();
     private readonly VoiceDucker ducker = new();
+    private readonly PcLeveler leveler = new();
+    private volatile bool levelPc;
     private volatile bool duckingEnabled;
     private volatile float duckingLevel = .3f;
     private float gate;
@@ -138,6 +140,10 @@ public sealed class AudioMixer : ISampleProvider
     public bool Limiting { get; private set; }
     /// <summary>True while the PC branch is lowered because the microphone carries a voice.</summary>
     public bool Ducking { get; private set; }
+    /// <summary>Keeps loud PC audio from covering the microphone.</summary>
+    public bool LevelPc { get => levelPc; set => levelPc = value; }
+    /// <summary>True while loud PC audio is being turned down.</summary>
+    public bool PcLowered { get; private set; }
     public bool DuckingEnabled { get => duckingEnabled; set => duckingEnabled = value; }
     /// <summary>Share of the PC volume kept while speaking.</summary>
     public float DuckingLevel { get => duckingLevel; set => duckingLevel = float.IsFinite(value) ? Math.Clamp(value, 0, 1) : .3f; }
@@ -166,14 +172,17 @@ public sealed class AudioMixer : ISampleProvider
         // A microphone turned down to 0 is not heard, so it must not lower the PC audio either.
         bool duck = duckingEnabled && micGain > 0;
         float duckLevel = duckingLevel;
+        bool level = levelPc, lowered = false;
         for (int i = 0; i < count; i += 2)
         {
             // 4 ms anti-click ramp. The mic path never depends on this gate.
             gate = Math.Clamp(gate + (enabled ? 1f : -1f) / 192, 0, 1);
             float ml = Finite(micScratch[i]), mr = Finite(micScratch[i + 1]);
-            float pcLevel = pcGain * ducker.Next(ml, mr, duck, duckLevel);
+            float duckGain = ducker.Next(ml, mr, duck, duckLevel);
             ml *= micGain; mr *= micGain;
-            float pl = Finite(pcScratch[i]) * pcLevel, pr = Finite(pcScratch[i + 1]) * pcLevel;
+            float pl = Finite(pcScratch[i]) * pcGain, pr = Finite(pcScratch[i + 1]) * pcGain;
+            if (level) lowered |= leveler.Process(ref pl, ref pr) < .9f;
+            pl *= duckGain; pr *= duckGain; // After levelling, which would otherwise undo it.
             micPeak = Math.Max(micPeak, Math.Max(Math.Abs(ml), Math.Abs(mr)));
             pcPeak = Math.Max(pcPeak, Math.Max(Math.Abs(pl), Math.Abs(pr)));
             float l = ml + pl * gate, r = mr + pr * gate;
@@ -181,7 +190,7 @@ public sealed class AudioMixer : ISampleProvider
             target[offset + i] = l; target[offset + i + 1] = r;
             outputPeak = Math.Max(outputPeak, Math.Max(Math.Abs(l), Math.Abs(r)));
         }
-        MicrophonePeak = micPeak; PcPeak = pcPeak; OutputPeak = outputPeak; Limiting = limiting; Ducking = duck && enabled && ducker.Speaking;
+        MicrophonePeak = micPeak; PcPeak = pcPeak; OutputPeak = outputPeak; Limiting = limiting; Ducking = duck && enabled && ducker.Speaking; PcLowered = lowered && enabled;
         FramesRendered += count / 2;
         return count;
     }

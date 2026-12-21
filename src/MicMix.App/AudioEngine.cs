@@ -41,7 +41,7 @@ public static class Devices
 
 public sealed class AudioEngine : IDisposable
 {
-    public AudioMixer Mixer { get; } = new();
+    public AudioMixer Mixer { get; } = new() { LevelPc = true };
     private readonly Thread worker;
     private readonly AutoResetEvent wake = new(false);
     private Settings requested;

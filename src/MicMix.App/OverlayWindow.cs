@@ -10,7 +10,8 @@ public sealed class OverlayWindow : Window
     private readonly App app;
     private readonly Border shell;
     private readonly TextBlock state;
-    private readonly TextBlock dot;
+    private readonly Border dot;
+    private readonly Border[] bars = new Border[3];
     private IntPtr hwnd;
     private Native.Point start;
     private Native.Rect initial;
@@ -19,23 +20,25 @@ public sealed class OverlayWindow : Window
     public OverlayWindow(App owner)
     {
         app = owner;
-        Title = "MicMix · PC Audio"; Width = 126; Height = 62;
+        Title = "MicMix · PC Audio"; Width = 126; Height = 54;
+        FontFamily = (FontFamily)app.FindResource("UiFont"); UseLayoutRounding = true;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true; Background = Brushes.Transparent;
         ShowInTaskbar = app.OverlayQa; ShowActivated = false; Topmost = true; Focusable = false;
         Cursor = Cursors.Hand;
-        var grid = new Grid { Margin = new Thickness(12, 7, 12, 7) };
-        grid.RowDefinitions.Add(new RowDefinition()); grid.RowDefinitions.Add(new RowDefinition());
-        grid.ColumnDefinitions.Add(new ColumnDefinition()); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var label = new TextBlock { Text = "PC AUDIO", FontSize = 10, FontWeight = FontWeights.SemiBold, Foreground = Color("#C4CCDA"), VerticalAlignment = VerticalAlignment.Center };
-        dot = new TextBlock { Text = "●", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(dot, 1);
-        state = new TextBlock { FontSize = 19, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetRow(state, 1);
-        var grip = new TextBlock { Text = "⠿", Foreground = Color("#8893A6"), FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetRow(grip, 1); Grid.SetColumn(grip, 1);
-        grid.Children.Add(label); grid.Children.Add(dot); grid.Children.Add(state); grid.Children.Add(grip);
-        shell = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Child = grid };
+        // The bars of the MicMix icon, the label over its state, and a dot only when something needs attention.
+        var icon = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        double[] heights = [10, 20, 13];
+        for (int i = 0; i < bars.Length; i++)
+            icon.Children.Add(bars[i] = new Border { Width = 4, Height = heights[i], CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, i < 2 ? 3 : 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        state = new TextBlock { FontSize = 16, FontWeight = FontWeights.SemiBold, LineHeight = 20, LineStackingStrategy = LineStackingStrategy.BlockLineHeight };
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock { Text = "Son PC", FontSize = 11, Foreground = Resource("MuteBrush"), LineHeight = 14, LineStackingStrategy = LineStackingStrategy.BlockLineHeight });
+        text.Children.Add(state);
+        dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = Resource("WarningBrush"), VerticalAlignment = VerticalAlignment.Center };
+        var row = new DockPanel { Margin = new Thickness(14, 0, 12, 0) };
+        DockPanel.SetDock(dot, Dock.Right); row.Children.Add(dot); row.Children.Add(icon); row.Children.Add(text);
+        shell = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Child = row };
         Content = shell;
         AutomationProperties.SetAutomationId(this, "PcAudioOverlay");
         ContextMenu = app.CreateOverlayMenu();
@@ -105,12 +108,13 @@ public sealed class OverlayWindow : Window
         if (visual == previousVisual) return;
         previousVisual = visual;
         state.Text = on ? "ON" : "OFF";
-        state.Foreground = Color(on ? "#5BE0B4" : "#E8EDF7");
-        dot.Foreground = Color(fault ? "#FFBE69" : on ? "#5BE0B4" : "#7F8A9C");
-        shell.Background = Color(on ? "#152C29" : "#1B212B");
-        shell.BorderBrush = Color(on ? "#3C9E82" : "#435067");
+        state.Foreground = Resource(on ? "LiveBrush" : "InkBrush");
+        foreach (var bar in bars) bar.Background = Resource(on ? "LiveBrush" : "ControlLineBrush");
+        dot.Visibility = fault ? Visibility.Visible : Visibility.Hidden;
+        shell.Background = Resource(on ? "LiveSoftBrush" : "SurfaceBrush");
+        shell.BorderBrush = Resource(on ? "LiveLineBrush" : "StrongLineBrush");
         ToolTip = $"{(on ? "Micro + son PC" : "Micro uniquement")} · {app.Settings.Hotkey}\nGlisser pour déplacer · Clic droit : paramètres\n{app.Engine?.Status.Message}";
         AutomationProperties.SetName(this, $"PC Audio {state.Text}");
     }
-    private static SolidColorBrush Color(string hex) { var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); brush.Freeze(); return brush; }
+    private Brush Resource(string key) => (Brush)app.FindResource(key);
 }

@@ -1,5 +1,11 @@
 # Validation MicMix — 9 septembre 2026
 
+## Mise à jour 1.3.1 : vidéos trop fortes — 21 décembre 2026
+
+Signalement après un essai sur Discord. Reproduit par simulation avec micro et PC à 200 % : vidéo forte environ 17 dB au-dessus de la voix, voix baissée de 3 dB par le limiteur commun. Correction : le son PC est ramené à −18 dBFS RMS et 0,6 en crête **avant** le mixage. Signaux synthétiques ; à confirmer par un nouvel essai sur Discord.
+
+Interface refaite, inspirée du style Raycast de la bibliothèque DESIGN.md (surfaces presque noires, bordures fines, un seul bouton blanc), avec le vert de MicMix. Segoe UI Variable remplace Inter, absente de Windows. Ajouts absents de la référence : interrupteurs, curseurs, niveaux et états d’alerte. Fenêtres contrôlées par rendu hors écran (680 et 580 px de large, son PC ON/OFF, câble absent) ; le menu de notification et l’affichage à d’autres échelles restent à vérifier à l’écran.
+
 ## Mise à jour 1.3 : CPU, priorité audio, baisse du son PC — 21 décembre 2026
 
 Compilation Release sans avertissement ; **25 / 25 tests passent**. Tests matériels avec sons non relancés.

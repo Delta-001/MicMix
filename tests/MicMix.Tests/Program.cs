@@ -217,6 +217,25 @@ internal static class Program
             mixer=Create(new Noise(.02f));Pc(mixer,15);Near(Pc(mixer,2),.4,.01); // steady fan noise, about -40 dBFS
             mixer=Create(new Clicks());Near(Pc(mixer,5),.4,.01);
         });
+        Test("Loud video neither covers nor lowers the voice; quiet PC audio is untouched", () =>
+        {
+            // Returns the 200 Hz (voice) and 1000 Hz (video) amplitudes in the mix, after 5 s.
+            (double Voice,double Video) Measure(float voice,float video,bool level)
+            {
+                var mix=new AudioMixer{PcEnabled=true,MicrophoneVolume=2,PcVolume=2,LevelPc=level};mix.SetMicrophone(new Tone(200,voice));mix.SetPc(new Tone(1000,video));
+                var b=new float[960];double vs=0,vc=0,ps=0,pc=0;int t=0;
+                for(int block=0;block<1000;block++){mix.Read(b,0,b.Length);if(block>=500)for(int j=0;j<960;j+=2,t++)
+                {double x=2*Math.PI*200*t/48000,y=2*Math.PI*1000*t/48000;vs+=b[j]*Math.Sin(x);vc+=b[j]*Math.Cos(x);ps+=b[j]*Math.Sin(y);pc+=b[j]*Math.Cos(y);}}
+                return (2*Math.Sqrt(vs*vs+vc*vc)/t,2*Math.Sqrt(ps*ps+pc*pc)/t);
+            }
+            var before=Measure(.1f,1,false);Check(before.Voice<.17&&before.Video>.7,$"Problem not reproduced: {before}");
+            var after=Measure(.1f,1,true);Near(after.Voice,.2,.005);Check(after.Video>.12&&after.Video<=.2,$"Video {after.Video}");
+            var quiet=Measure(.1f,.04f,true);Near(quiet.Video,.08,.002);Near(quiet.Voice,.2,.002);
+            // A sudden start must not push the voice down either.
+            var mixer=new AudioMixer{PcEnabled=true,PcVolume=2,LevelPc=true};mixer.SetMicrophone(new Constant(.2f));var block2=new float[960];
+            for(int i=0;i<20;i++)mixer.Read(block2,0,960);mixer.SetPc(new Tone(1000,1));
+            for(int i=0;i<50;i++){mixer.Read(block2,0,960);Check(!mixer.Limiting,"Voice lowered by a sudden loud video");}
+        });
         Test("Audio thread priority is raised by Windows, then given back", () =>
         {
             int raised=0,restored=0;bool accepted=false;

@@ -11,6 +11,8 @@ Windows SmartScreen peut afficher un avertissement (exécutable non signé) : **
 
 ## Nouveautés 1.3
 
+- **Nouvelle interface (1.3.1)** : paramètres regroupés par thème, overlay plus compact, menu de notification sombre et icône propre à MicMix.
+- **Vidéos trop fortes (1.3.1)** : un son PC trop fort est ramené au niveau d’une voix et ne fait plus baisser le micro. Les sons faibles ne sont pas amplifiés. Le volume du casque ne change pas.
 - **Son PC baissé quand vous parlez** : réglable dans les paramètres, activé par défaut (30 % du volume conservé). Seul le son envoyé dans le micro virtuel baisse, pas celui du casque. Le bruit de fond et les clics brefs sont ignorés.
 - **Beaucoup moins de CPU** : la lecture des périphériques ne prend plus que quelques millisecondes, contre 2,5 s toutes les 30 s avec 23 périphériques.
 - **Priorité audio Windows (MMCSS)** pour la capture et le rendu, afin qu’un jeu gourmand ne retarde plus le micro.
